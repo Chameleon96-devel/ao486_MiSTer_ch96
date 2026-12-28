@@ -4,6 +4,7 @@
 
 `define CMDEX_WAIT_STEP_0       4'd0
 `define CMDEX_ESC_STEP_0        4'd1
+`define CMDEX_ESC_STEP_1        4'd2
 </defines>
 
 <decode>
@@ -20,12 +21,78 @@ SET(dec_cmdex, `CMDEX_ESC_STEP_0);
 SET(consume_modregrm_one);
 </decode>
 
+<read>
+IF(rd_cmd == `CMD_fpu && rd_cmdex == `CMDEX_ESC_STEP_0);
+
+    // Memory forms are split in the hand-maintained
+    // rtl/ao486/autogen/read_commands.v (the table generator has no
+    // per-form width/load-store split):
+    //   * load forms read the operand: m16=2 / m32=4 / m64-fp80=8 bytes;
+    //     fp80 loads add a 2-byte second pass at +8 in read.v;
+    //   * store forms do NOT read: they set write_virtual_check (wait for
+    //     write_virtual_check_ready so rd_address_effective and protected-mode
+    //     segment checks settle before exe_linear latches) and rd_req_memory
+    //     so the store's memory mutex orders a following load after the store
+    //     retires.
+    // The memory cycles run whenever no #NM is pending (CR0.EM = CR0.TS = 0),
+    // with the FPU present or not: a 486SX without a coprocessor performs the
+    // operand cycles itself (rtl/ao486/pipeline: fpu_esc_run).
+    IF(rd_modregrm_mod != 2'b11);
+
+        IF(rd_mutex_busy_memory); SET(rd_waiting);
+        ELSE();
+            SET(rd_src_is_memory);
+            SET(read_virtual);
+            IF(~(read_for_rd_ready)); SET(rd_waiting); ENDIF();
+        ENDIF();
+    ENDIF();
+ENDIF();
+</read>
+
 <execute>
 IF(exe_cmd == `CMD_fpu && exe_cmdex == `CMDEX_ESC_STEP_0);
 
+    // #NM iff CR0.EM or CR0.TS is set (Intel 486SX / DX; the documented
+    // mechanism - an OS sets EM itself once its FPU probe has found none).
+    // With both clear the ESC instruction executes: with the FPU disabled
+    // (486SX without a coprocessor) no command is started, the register
+    // forms retire and the CPU performs the memory cycles itself with an
+    // all-ones coprocessor data bus - every store form writes FFh bytes,
+    // FSTSW AX loads FFFFh, loads read and fault like with an FPU (measured
+    // behaviour of a real i486SX; FPU_LUT_reduction.md 53.6).
     IF(cr0_em || cr0_ts);
         SET(exe_waiting);
         SET(exe_trigger_nm_fault); //exception NM(0)
     ENDIF();
 ENDIF();
+
+IF(fpu_enable && exe_cmd == `CMD_fpu && exe_cmdex == `CMDEX_WAIT_STEP_0 && cr0_mp && cr0_ts);
+    SET(exe_waiting);
+    SET(exe_trigger_nm_fault); //exception NM(0): FWAIT with MP=1 && TS=1
+ENDIF();
 </execute>
+
+<execute>
+// FPU present and enabled: rtl/ao486/fpu_glue.v launches the command and
+// drives exe_waiting_fpu until it completes.  The glue also holds execute
+// for one cycle before the launch, so an instruction can never reach the
+// write stage with the previous command's result.  FSTSW AX delivers
+// status_word[15:0] into EAX through the write stage.
+IF(exe_cmd == `CMD_fpu && exe_cmdex == `CMDEX_ESC_STEP_0 && ~(cr0_em || cr0_ts) && fpu_enable);
+    SET(exe_waiting);            // placeholder; real hold is exe_waiting_fpu
+ENDIF();
+</execute>
+
+<write>
+// FPU stores (rtl/ao486/pipeline/write.v) run with the FPU disabled as well:
+// their data is the FPU result port, which reads as all ones while the FPU
+// is disabled (the 486SX coprocessor bus).  FNSAVE / FNSTENV select an
+// explicit all-ones image and skip their FPU side effects in that mode.
+IF(wr_cmd == `CMD_fpu);
+    // FSTSW AX (DF E0): EAX[15:0] <- FPU result port (status word; FFFFh when
+    // the FPU is disabled)
+    IF(wr_decoder[15:8] == 8'hE0 && wr_decoder[2:0] == 3'b111);
+        SAVE(eax, { eax[31:16], wr_fpu_result[15:0] });
+    ENDIF();
+ENDIF();
+</write>

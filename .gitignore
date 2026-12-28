@@ -38,3 +38,61 @@ c5_pin_model_dump.txt
 *.xml
 *_netlist
 *.cdf
+
+# --------------------------------------------------------------------------
+# 80487 FPU validation and simulation
+#
+# validation/fpu/setup.sh recreates everything under validation/fpu/work and
+# validation/fpu/assets from a fresh checkout (downloads and builds Berkeley TestFloat /
+# SoftFloat 3e and the Bochs 3.1 x87 golden model, generates the microcode listing, the
+# stimulus and the reference traces); make -C sim/fpu clean removes what is listed here
+# for sim/fpu and make robot_fpu_build regenerates it.  Keep this list and that Makefile
+# target in step.
+# --------------------------------------------------------------------------
+
+# validation/fpu: the downloaded archives (TestFloat-3e.zip, SoftFloat-3e.zip,
+# bochs-3.1.tar.gz) and the work directory (TestFloat / SoftFloat / Bochs sources and
+# builds, stim, traces, regression outputs)
+validation/fpu/assets/
+validation/fpu/work/
+# validation/fpu: the vectors and the driver of harness/exact/run_exact.sh
+validation/fpu/harness/exact/run/
+# validation/fpu/tools/synth: Vivado session leftovers and the libudev stand-in that
+# run.sh builds from fakeudev/fake_udev.c
+validation/fpu/tools/synth/hd_visual/
+validation/fpu/tools/synth/fakeudev/libudev.so.1
+
+# sim/fpu (CPU+FPU Robot suite): test images, the FPU ROM copies, the microcode listing,
+# the generated BIOS probe bytes and the iverilog / xsim / post-synthesis netlist
+# simulation artifacts
+sim/fpu/*.bin
+sim/fpu/*.hex
+sim/fpu/*.lst
+sim/fpu/bios_probe_bytes.inc
+sim/fpu/*.vvp
+sim/fpu/netsim/out/
+
+# sim/fullsystem: the fetched ao486-sim checkout (ao486-sim has no license file - never
+# in this repository; the run mode's setup.sh fetches it at a pinned commit and
+# patches/ao486-sim-driver.patch carries the driver), its Verilator build directories,
+# disk images and logs
+sim/fullsystem/work/
+sim/fullsystem/*.log
+
+# Python, Vivado (xsim, GUI) and Verilator temporaries anywhere under sim/ and validation/
+__pycache__/
+*.pyc
+*.pb
+xvlog.log
+xelab.log
+xsim.log
+xsim.jou
+xsim.dir/
+webtalk*.jou
+webtalk*.log
+*.wdb
+.Xil/
+.hbs/
+obj_dir*/
+*.vcd
+*.fst

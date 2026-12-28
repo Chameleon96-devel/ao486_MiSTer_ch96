@@ -1,4 +1,53 @@
 wire [4:0] rd_call_gate_param;
+// ---- 80487 FPU (manual addition; CMD_fpu.txt is the source of truth)
+// Gated by fpu_esc_run = ~cr0_em && ~cr0_ts: the memory cycles of an ESC
+// instruction run whenever no #NM is pending (EM / TS set -> #NM in execute,
+// zero memory fetches, zero segment checks, no mutexes).  They run with the
+// FPU disabled as well (486SX without a coprocessor): the CPU loads the
+// operand, validates the address and - in the write stage - stores the
+// all-ones coprocessor bus of an absent FPU (FPU_LUT_reduction.md 53.6).
+wire rd_fpu_cond = fpu_esc_run && (rd_cmd == `CMD_fpu && rd_cmdex == `CMDEX_ESC_STEP_0);
+wire rd_fpu_mem  = rd_fpu_cond && rd_modregrm_mod != 2'b11;
+wire [2:0] rd_fpu_esc = rd_decoder[2:0];
+wire [2:0] rd_fpu_reg = rd_decoder[13:11];
+
+// Memory-store forms: the FPU result is written to memory, so the CPU
+// must *not* fetch an operand; instead it must claim the memory mutex so
+// that a following load is ordered after the store retires.
+wire rd_fpu_store_mm =
+    (rd_fpu_esc == 3'b001 && (rd_fpu_reg == 3'd2 || rd_fpu_reg == 3'd3 ||
+                              rd_fpu_reg == 3'd6 || rd_fpu_reg == 3'd7)) ||
+    (rd_fpu_esc == 3'b101 && (rd_fpu_reg == 3'd1 || rd_fpu_reg == 3'd2 ||
+                              rd_fpu_reg == 3'd3 || rd_fpu_reg == 3'd6 || rd_fpu_reg == 3'd7)) ||
+    (rd_fpu_esc == 3'b011 && (rd_fpu_reg == 3'd1 || rd_fpu_reg == 3'd2 ||
+                              rd_fpu_reg == 3'd3 || rd_fpu_reg == 3'd7)) ||
+    (rd_fpu_esc == 3'b111 && (rd_fpu_reg == 3'd1 || rd_fpu_reg == 3'd2 ||
+                              rd_fpu_reg == 3'd3 || rd_fpu_reg == 3'd6 || rd_fpu_reg == 3'd7));
+wire rd_fpu_store_mem = rd_fpu_mem && rd_fpu_store_mm;
+// State-image load forms: FLDENV (D9 /4) and FRSTOR (DD /4).  Must drain
+// execute/write (rd_mutex_busy_active) so prior memory writes and FPU ops
+// finish before streaming directly into fpu80487 via the aux port.
+wire rd_fpu_env_load = rd_fpu_mem && (
+    (rd_fpu_esc == 3'b001 && rd_fpu_reg == 3'd4) ||
+    (rd_fpu_esc == 3'b101 && rd_fpu_reg == 3'd4));
+// FSTSW AX writes EAX[15:0]: claim the EAX mutex so a following integer
+// instruction that reads AX stalls until the FPU writeback commits.
+wire rd_fpu_fstswax = rd_fpu_cond && (rd_decoder[15:8] == 8'hE0) &&
+                      (rd_decoder[2:0] == 3'b111);
+wire rd_fpu_load_mem  = rd_fpu_mem && ~rd_fpu_store_mm;
+
+// Memory operand widths for load forms (fp32 / fp64 / fp80 / integer).
+wire rd_fpu_m64_load =
+    (rd_fpu_esc == 3'b100) ||
+    (rd_fpu_esc == 3'b101 && rd_fpu_reg == 3'd0) ||
+    (rd_fpu_esc == 3'b011 && rd_fpu_reg == 3'd5) ||
+    (rd_fpu_esc == 3'b111 && (rd_fpu_reg == 3'd4 || rd_fpu_reg == 3'd5));
+wire rd_fpu_m16_load =
+    (rd_fpu_esc == 3'b110) ||
+    (rd_fpu_esc == 3'b111 && rd_fpu_reg == 3'd0) ||
+    (rd_fpu_esc == 3'b001 && rd_fpu_reg == 3'd5);
+wire rd_fpu_m32_load = ~rd_fpu_m64_load && ~rd_fpu_m16_load;
+
 assign rd_call_gate_param = glob_param_3[24:20] - 5'd1;
 
 wire rd_io_allow_1_fault;
@@ -454,6 +503,7 @@ assign address_stack_for_ret_first =
     (cond_158)? (`TRUE) :
     1'd0;
 assign rd_req_eax =
+    (rd_fpu_fstswax)? (`TRUE) :
     (cond_67)? (`TRUE) :
     (cond_107)? (`TRUE) :
     (cond_127)? (`TRUE) :
@@ -484,6 +534,7 @@ assign rd_glob_param_3_value =
     (cond_209 && ~cond_16 && cond_17)? ( 32'd0) :
     32'd0;
 assign read_virtual =
+    (rd_fpu_load_mem)? (`TRUE) :
     (cond_7 && cond_3 && ~cond_9)? (`TRUE) :
     (cond_11 && ~cond_9)? (`TRUE) :
     (cond_22 && ~cond_16)? (`TRUE) :
@@ -552,6 +603,7 @@ assign rd_glob_param_5_value =
     (cond_190 && ~cond_16 && ~cond_90)? ( { 31'd0, rd_descriptor_not_in_limits }) :
     32'd0;
 assign write_virtual_check =
+    (rd_fpu_store_mem)? (`TRUE) :
     (cond_28 && cond_3 && ~cond_9)? (`TRUE) :
     (cond_106 && cond_3)? (`TRUE) :
     (cond_116 && cond_3)? (`TRUE) :
@@ -634,6 +686,7 @@ assign io_read_address =
     (cond_196)? ( edx[15:0]) :
     16'd0;
 assign rd_req_memory =
+    (rd_fpu_store_mem)? (`TRUE) :
     (cond_6)? (  rd_modregrm_mod != 2'b11) :
     (cond_27)? (`TRUE) :
     (cond_28 && cond_3)? (`TRUE) :
@@ -711,6 +764,7 @@ assign rd_dst_is_eip =
     (cond_201)? (`TRUE) :
     1'd0;
 assign rd_src_is_memory =
+    (rd_fpu_load_mem)? (`TRUE) :
     (cond_7 && cond_3)? (`TRUE) :
     (cond_11)? (`TRUE) :
     (cond_30 && cond_3 && ~cond_9)? (`TRUE) :
@@ -923,6 +977,12 @@ assign address_edi =
     (cond_193)? (`TRUE) :
     1'd0;
 assign rd_waiting =
+    (rd_fpu_fstswax && rd_mutex_busy_eax)? (`TRUE) :
+    (rd_fpu_store_mem && cond_29)? (`TRUE) :
+    (rd_fpu_env_load && rd_mutex_busy_active)? (`TRUE) :
+    (rd_fpu_env_load && ~rd_mutex_busy_active && cond_5)? (`TRUE) :
+    (rd_fpu_load_mem && ~rd_fpu_env_load && rd_mutex_busy_memory)? (`TRUE) :
+    (rd_fpu_load_mem && ~rd_fpu_env_load && ~rd_mutex_busy_memory && cond_5)? (`TRUE) :
     (cond_0 && cond_1 && cond_2)? (`TRUE) :
     (cond_0 && cond_3 && cond_4)? (`TRUE) :
     (cond_0 && cond_3 && ~cond_4 && cond_5)? (`TRUE) :
@@ -1438,3 +1498,13 @@ assign read_length_dword =
     (cond_121 && cond_123)? (`TRUE) :
     (cond_246 && cond_248)? (`TRUE) :
     1'd0;
+
+// ---- 80487 FPU memory operand width (manual addition; CMD_fpu.txt is the
+// source of truth).  m64/m80 forms need an 8-byte read; m16/m32 use the
+// normal read length.  m80 additionally needs a second 2-byte pass, which
+// is handled by the CPU glue (the low 8 bytes arrive here).
+// FPU load operand width (store forms never read memory).  m64/m80 bodies
+// are fetched as a qword; m32 as a dword; 16-bit integer/control forms as
+// a word.
+assign rd_fpu_qword_read = rd_fpu_load_mem && rd_fpu_m64_load;
+assign rd_fpu_dword_read = rd_fpu_load_mem && rd_fpu_m32_load;
