@@ -133,15 +133,39 @@ module gus_psram (
         end
     end
 
-    psram_pair mem (
-        .clk(clk), .clk_cap(clk_cap), .init(!phy_reset_n), .cap_sel(cap_c),
-        .rd(issue && !write_req), .we(issue && write_req),
-        .len(2'd0), .addr({4'b0, saved_addr}), .be(lanes),
-        .din({saved_data, 16'd0}), .ready(ready), .q(q), .qvalid(qvalid), .qidx(),
-        .cal_busy(!calibrated), .cal_addr(caddr), .cal_din(cdin), .cal_wtbt(cwtbt),
-        .cal_rd1(crd1), .cal_rd2(crd2), .cal_we1(cwe1), .cal_we2(cwe2),
-        .cal_ready1(ready1), .cal_ready2(ready2), .cal_dout1(dout1), .cal_dout2(dout2),
-        .ce1_n(PSRAM_CE_N), .sio1_out(PSRAM_SIO_OUT), .sio1_oe(PSRAM_SIO_OE), .sio1_in(PSRAM_SIO_IN),
-        .ce2_n(PSRAM2_CE_N), .sio2_out(PSRAM2_SIO_OUT), .sio2_oe(PSRAM2_SIO_OE), .sio2_in(PSRAM2_SIO_IN)
+
+    // The pair helper defaults to launching on the sampling edge. Use
+    // individual PHYs with falling-edge launch to meet the APS6404L hold
+    // time. Both chips perform byte reads together, even for an 8-bit voice.
+    reg both_q = 0;
+    always @(posedge clk) both_q <= ready1 && ready2;
+    assign ready = ready1 && ready2 && both_q; // CE# high >= 3 clocks
+    wire valid_hi, valid_lo;
+    assign qvalid = valid_hi && valid_lo;
+    wire [22:0] chip_addr = calibrated ? {4'd0,saved_addr} : caddr;
+    wire [1:0] chip_size = calibrated ? 2'b00 : cwtbt;
+
+    psram #(.LEAN(1), .NEG_LAUNCH(1)) psram1 (
+        .clk(clk), .reset(!phy_reset_n), .init(!pll_locked),
+        .clk_cap(clk_cap), .cap_sel(cap_c), .ready(ready1),
+        .ce_n(PSRAM_CE_N), .sio_out(PSRAM_SIO_OUT),
+        .sio_oe(PSRAM_SIO_OE), .sio_in(PSRAM_SIO_IN),
+        .addr(chip_addr), .wtbt(chip_size), .rd4(1'b0),
+        .rd(calibrated ? issue && !write_req : crd1),
+        .we(calibrated ? issue && write_req && lanes[1] : cwe1),
+        .din(calibrated ? {8'd0,saved_data[15:8]} : cdin), .dout(dout1),
+        .qvalid(valid_hi), .qbyte(q[15:8])
+    );
+
+    psram #(.LEAN(1), .NEG_LAUNCH(1)) psram2 (
+        .clk(clk), .reset(!phy_reset_n), .init(!pll_locked),
+        .clk_cap(clk_cap), .cap_sel(cap_c), .ready(ready2),
+        .ce_n(PSRAM2_CE_N), .sio_out(PSRAM2_SIO_OUT),
+        .sio_oe(PSRAM2_SIO_OE), .sio_in(PSRAM2_SIO_IN),
+        .addr(chip_addr), .wtbt(chip_size), .rd4(1'b0),
+        .rd(calibrated ? issue && !write_req : crd2),
+        .we(calibrated ? issue && write_req && lanes[0] : cwe2),
+        .din(calibrated ? {8'd0,saved_data[7:0]} : cdin), .dout(dout2),
+        .qvalid(valid_lo), .qbyte(q[7:0])
     );
 endmodule
