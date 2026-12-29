@@ -130,6 +130,13 @@ module system
 	output  [7:0] DDRAM_BE,
 	output        DDRAM_WE,
 
+`ifdef MISTER_CHAMELEON96
+	output        gus_access, gus_we, gus_word,
+	output [19:0] gus_addr,
+	output [15:0] gus_data,
+	input  [15:0] gus_q,
+	input         gus_available, gus_busy
+`else
 	input         pll_locked,
 	output        SDRAM_CLK,
 	output        SDRAM_CKE,
@@ -142,6 +149,7 @@ module system
 	output        SDRAM_nCAS,
 	output        SDRAM_nRAS,
 	output        SDRAM_nWE
+`endif
 );
 
 wire        a20_enable;
@@ -683,6 +691,16 @@ ps2 ps2
 	.irq_mouse         (irq[12])
 );
 
+`ifdef MISTER_CHAMELEON96
+// Main writes CMOS 35:34 = 0E80 (248 MiB) or 0000 (16 MiB).
+// Cap the large setting at 0B00 blocks of 64 KiB above 16 MiB.
+// Both bytes lie outside the checksum range 10h..2Dh.
+wire [7:0] rtc_data = mgmt_address[7:0] == 8'h34 ? 8'h00 :
+                      mgmt_address[7:0] == 8'h35 && |mgmt_writedata[7:0] ? 8'h0B :
+                      mgmt_writedata[7:0];
+`else
+wire [7:0] rtc_data = mgmt_writedata[7:0];
+`endif
 rtc rtc
 (
 	.clk               (clk_sys),
@@ -698,7 +716,7 @@ rtc rtc
 
 	.mgmt_address      (mgmt_address[7:0]),
 	.mgmt_write        (mgmt_write & mgmt_rtc_cs),
-	.mgmt_writedata    (mgmt_writedata[7:0]),
+	.mgmt_writedata    (rtc_data),
 
 	.bootcfg           ({bootcfg[5:2], bootcfg[1:0] ? bootcfg[1:0] : {~fdd0_inserted, fdd0_inserted}}),
 
@@ -786,6 +804,11 @@ gus gus
 
 	.irq               (gus_irq),
 
+`ifdef MISTER_CHAMELEON96
+	.gus_access(gus_access), .gus_we(gus_we), .gus_word(gus_word),
+	.gus_addr(gus_addr), .gus_data(gus_data), .gus_q(gus_q),
+	.gus_available(gus_available), .gus_busy(gus_busy)
+`else
 	.pll_locked        (pll_locked),
 	.SDRAM_DQ          (SDRAM_DQ),
 	.SDRAM_A           (SDRAM_A),
@@ -798,7 +821,7 @@ gus gus
 	.SDRAM_nCAS        (SDRAM_nCAS),
 	.SDRAM_CLK         (SDRAM_CLK),
 	.SDRAM_CKE         (SDRAM_CKE)
-
+`endif
 );
 
 // GUS uses IRQ5 if SB doesn't occupy it, otherwise IRQ7

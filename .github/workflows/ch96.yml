@@ -1,0 +1,21 @@
+name: ch96
+
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [ch96]
+    paths-ignore: ['releases/**', '**.md', 'docs/**']
+
+permissions:
+  contents: write
+
+jobs:
+  ch96:
+    uses: teiram/Template_MiSTer_ch96/.github/workflows/ch96-core.yml@master
+    with:
+      revision: ao486_ch96
+      core: ao486-GUS
+      branch: ch96
+      require_timing: true

@@ -24,12 +24,20 @@ module gf1
 	output        dram_access,
 	output        dram_word,
 	output [19:0] dram_addr,
+`ifdef MISTER_CHAMELEON96
+	output        ram_guard,
+`endif
 	output        dram_refresh,
 	output reg [15:0] audio_l,
 	output reg [15:0] audio_r
 );
 
 	reg clk_sel[0:16];
+`ifdef MISTER_CHAMELEON96
+	// These low-phase latches stay stable through phases 8 and 16.
+	// Phase 9 retires the CPU/DMA slot, phase 1 retires the voice slot.
+	assign ram_guard = clk_sel[7] | clk_sel[15];
+`endif
 	reg clk1, clk2, clk3, clk4;
 	reg chan_sel_i;
 	reg [5:0] chan_cnt[0:1];

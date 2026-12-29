@@ -21,7 +21,11 @@
 
 module emu
 (
+`ifdef MISTER_CHAMELEON96
+	`include "template/sys/emu_ports.vh"
+`else
 	`include "sys/emu_ports.vh"
+`endif
 );
 
 //`define DEBUG
@@ -89,7 +93,11 @@ localparam CONF_STR =
 	"P2o6,IDE 1-0 CD Hot-Swap,Yes,No;",
 	"P2o7,IDE 1-1 CD Hot-Swap,No,Yes;",
 	"P2-;",
+`ifdef MISTER_CHAMELEON96
+	"P2OB,RAM Size,192MB,16MB;",
+`else
 	"P2OB,RAM Size,256MB,16MB;",
+`endif
 	"P2oP,D0000h-EFFFFh RAM,Off,On;",
 `ifndef DEBUG
 	"H5P2-;",
@@ -97,8 +105,12 @@ localparam CONF_STR =
 	// ("h3P3,MT32-pi;"), which Main_MiSTer only shows with an MT32-pi connected - the entry
 	// then disappears from the Hardware menu.  O46 = status[6:4], 3 bits: the stock 2 bits
 	// [6:5] unchanged plus the 47 MHz entry as bit 4 (index 4), so saved settings stay valid.
+`ifdef MISTER_CHAMELEON96
+	"H5D2P2O46,CPU Clock,56MHz,15MHz,30MHz,47MHz;",
+`else
 	"H5D2D1P2O46,CPU Clock,90MHz,15MHz,30MHz,56MHz,47MHz;",
 	"H5h0P2O7,Overclock,Off,100Mhz;",
+`endif
 	"P2oT,80487 FPU,On,Off;",
 	"H5D2P2OF,L1 Cache,On,Off;",
 	"H5D2P2OG,L2 Cache,On,Off;",
@@ -179,6 +191,7 @@ wire        fpu_enable   = ~status[61];
 // 1 = 15, 2 = 30, 3 = 56, 4 = 47 MHz.  "Overclock" (status[7], 100 MHz) is its own option
 // again and wins over the menu, as in the stock core.  The VSync option moved from bit 4
 // to bit 62 for this.
+wire [7:0] syscfg;
 wire [2:0]  cpu_clk_sel    = syscfg[7] ? {1'b0, syscfg[1:0]} : status[6:4];
 
 wire [13:0] joystick_0;
@@ -334,7 +347,13 @@ always @(posedge clk_sys) begin
 		'd11: begin clk_req <= 'd4; l1 <= 1'b0; l2 <= 1'b0; end // ao486 MAX+ (unstable)
 		default: begin
 		// CPU & Cache config
+`ifdef MISTER_CHAMELEON96
+		// Keep the DOS SYSCTL 56 MHz code. The OSD also has 47 MHz.
+		clk_req <= cpu_clk_sel == 3'd3 ? (syscfg[7] ? 4'd3 : 4'd5) :
+		           cpu_clk_sel == 3'd4 ? 4'd5 : {1'b0, cpu_clk_sel[1:0]};
+`else
 		clk_req <= status[7] ? 4'd4 : (cpu_clk_sel == 3'd4 ? 4'd5 : {1'b0, cpu_clk_sel[1:0]});
+`endif
 		l1 <= syscfg[7] ? syscfg[4] : status[15];
 		l2 <= syscfg[7] ? syscfg[5] : status[16];
 		end
@@ -364,11 +383,21 @@ always @(posedge CLK_50M) begin
 	if(sp2 == sp1) uspeed <= sp2;
 end
 
+`ifdef MISTER_CHAMELEON96
+// C0 starts at 900/16 MHz. Also cap presets and legacy overclock
+// settings at this frequency. The VGA and peripheral clocks are unchanged.
+wire [27:0] clk_rate[16];
+wire [17:0] speed_div[16];
+for (genvar n = 0; n < 16; n++) begin : rates
+	assign clk_rate[n] = n == 1 ? 15000000 : n == 2 ? 30000000 : n == 5 ? 47368421 : 56250000;
+	assign speed_div[n] = n == 1 ? 18'h1e1e : n == 2 ? 18'h0f0f : n == 5 ? 18'h20a09 : 18'h0808;
+end
+`else
 (* romstyle = "logic" *) wire [27:0] clk_rate[16]  = '{90000000, 15000000, 30000000, 56250000, 100000000, 47368421, 100000000, 100000000,
                                          100000000, 100000000, 100000000, 100000000, 100000000, 100000000, 100000000, 100000000 };
 (* romstyle = "logic" *) wire [17:0] speed_div[16] = '{  'h0505,   'h1e1e,   'h0f0f,   'h0808,   'h20504,   'h20a09,   'h20504,   'h20504,
                                          'h20504,   'h20504,   'h20504,   'h20504,   'h20504,   'h20504,   'h20504,   'h20504 }; // 5: 47.4 MHz (900 MHz VCO / 19 = 10 high + 9 low; bit 17 = odd division, as in the 100 MHz entry)
-
+`endif
 // 80487 clock policy: half the CPU clock above 47 MHz, the full clock at 47.4 MHz and below
 // (see the comment at the top).  The mode follows the same `speed` register that drives
 // the PLL reconfiguration, and the core is held in reset across a reconfiguration
@@ -549,7 +578,11 @@ reg         fb_off;
 
 always @(posedge clk_sys) begin
 	fb_en       <= ~vga_flags[2] && |vga_flags[1:0]; // framebuffer enabled for high resolution and 16-bit/24-bit/32-bit color modes
+`ifdef MISTER_CHAMELEON96
+	fb_base     <= {10'h070, vga_start_addr, 2'b00}; // 0x1C000000 + byte offset
+`else
 	fb_base     <= {4'h3, 6'b111110, vga_start_addr, 2'b00};
+`endif
 	fb_width    <= (vga_flags[1:0] == 3) ? 12'd640 /*({vga_width, 3'b000}/3)*/ : vga_flags[2] ? {vga_width, 2'b00} : {vga_width, 3'b000};
 	fb_stride   <= {vga_stride, 3'b000};
 	fb_height   <= ~status[60] && vga_flags[3] ? vga_height[10:1] : vga_height;
@@ -611,7 +644,30 @@ assign VIDEO_ARY = fb_en ? fb_ary : ary;
 
 ////////////////////////////////////////////////////////////////////////
 
-assign DDRAM_ADDR[28:25] = 4'h3;
+`ifdef MISTER_CHAMELEON96
+wire [24:0] pc_addr;
+// Map the guest LFB at 0x0F800000 to 0x1C000000. Even speculative
+// cache line fills for unmapped addresses must stay below 0x1D000000.
+assign DDRAM_ADDR = {4'h1, pc_addr[24:23],
+                     (&pc_addr[24:23]) ? 4'b0 : pc_addr[22:19], pc_addr[18:0]};
+
+wire gus_access, gus_we, gus_word, gus_available, gus_busy;
+wire [19:0] gus_addr;
+wire [15:0] gus_data, gus_q;
+gus_psram samples (
+	.clk_sys(clk_sys), .scanclk(CLK_50M), .reset(reset),
+	.access(gus_access), .we(gus_we), .word_access(gus_word),
+	.addr(gus_addr), .din(gus_data), .dout(gus_q),
+	.available(gus_available), .busy(gus_busy),
+	.PSRAM_SCLK(PSRAM_SCLK), .PSRAM_CE_N(PSRAM_CE_N),
+	.PSRAM_SIO_OUT(PSRAM_SIO_OUT), .PSRAM_SIO_OE(PSRAM_SIO_OE), .PSRAM_SIO_IN(PSRAM_SIO_IN),
+	.PSRAM2_SCLK(PSRAM2_SCLK), .PSRAM2_CE_N(PSRAM2_CE_N),
+	.PSRAM2_SIO_OUT(PSRAM2_SIO_OUT), .PSRAM2_SIO_OE(PSRAM2_SIO_OE), .PSRAM2_SIO_IN(PSRAM2_SIO_IN)
+);
+`else
+wire [24:0] pc_addr;
+assign DDRAM_ADDR = {4'h3, pc_addr};
+`endif
 
 system system
 (
@@ -641,7 +697,7 @@ system system
 	.video_g              (g),
 	.video_b              (b),
 
-	.clock_rate_vga       (90000000),
+	.clock_rate_vga       (28'd90000000),
 	.video_pal_a          (vga_pal_a),
 	.video_pal_d          (vga_pal_d),
 	.video_pal_we         (vga_pal_we),
@@ -734,7 +790,7 @@ system system
 	.bootcfg              (status[37:32]),
 
 	.DDRAM_CLK            (DDRAM_CLK),
-	.DDRAM_ADDR           (DDRAM_ADDR[24:0]),
+	.DDRAM_ADDR           (pc_addr),
 	.DDRAM_DIN            (DDRAM_DIN),
 	.DDRAM_DOUT           (DDRAM_DOUT),
 	.DDRAM_DOUT_READY     (DDRAM_DOUT_READY),
@@ -744,6 +800,11 @@ system system
 	.DDRAM_RD             (DDRAM_RD),
 	.DDRAM_WE             (DDRAM_WE),
 
+`ifdef MISTER_CHAMELEON96
+	.gus_access(gus_access), .gus_we(gus_we), .gus_word(gus_word),
+	.gus_addr(gus_addr), .gus_data(gus_data), .gus_q(gus_q),
+	.gus_available(gus_available), .gus_busy(gus_busy)
+`else
 	.pll_locked           (pll_locked),
 	.SDRAM_DQ             (SDRAM_DQ),
 	.SDRAM_A              (SDRAM_A),
@@ -756,9 +817,9 @@ system system
 	.SDRAM_nCAS           (SDRAM_nCAS),
 	.SDRAM_CLK            (SDRAM_CLK),
 	.SDRAM_CKE            (SDRAM_CKE)
+`endif
 );
 
-wire [7:0] syscfg;
 wire       ps2_reset_n;
 
 reg reset;
@@ -794,11 +855,10 @@ always @(posedge clk_sys) begin
 end
 
 
-wire  [7:0] ja_1x,ja_1y,ja_2x,ja_2y;
-wire [15:0] dig_mask;
-wire  [1:0] joystick_dis;
+logic [7:0] ja_1x,ja_1y,ja_2x,ja_2y;
+logic [13:0] dig_mask;
+logic [1:0] joystick_dis;
 
-wire [7:0] pedal_combo;
 always_comb begin
 	ja_1x = joystick_l_analog_0[7:0];
 	ja_1y = joystick_l_analog_0[15:8];

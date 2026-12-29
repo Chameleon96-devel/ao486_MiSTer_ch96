@@ -185,7 +185,13 @@ always @(posedge CLK) begin
 	endcase
 end
 
-wire ram_rgn = !CPU_ADDR[29:ADDRBITS+2];                                                       // = below 256MB
+`ifdef MISTER_CHAMELEON96
+// 192 MiB of guest RAM and the original 4 MiB linear SVGA aperture.
+// CPU_ADDR is in dwords. Deny writes into all other high addresses.
+wire ram_rgn = !CPU_ADDR[29:26] && (CPU_ADDR[25:24] != 2'b11 || CPU_ADDR[25:20] == 6'b111110);
+`else
+wire ram_rgn = !CPU_ADDR[29:ADDRBITS+2];
+`endif
 wire rom_rgn = uma_ram ? (CPU_ADDR[ADDRBITS+1:14] == 'hC) || (CPU_ADDR[ADDRBITS+1:14] == 'hF)  // = 0xC0000-0xCFFFF (VGA-ROM), 0xD0000-0xEFFFF (UMA RAM), 0xF0000-0xFFFFF (BIOS-ROM)
                        : (CPU_ADDR[ADDRBITS+1:16] == 'h3);                                     // = 0xC0000-0xFFFFF (VGA-ROM...BIOS-ROM) (UMA RAM disabled)
 wire vga_rgn = (CPU_ADDR[ADDRBITS+1:15] == 'h5)  && ((CPU_ADDR[14:13] & vga_mask) == vga_cmp); // = 0xA0000-0xBFFFF (VGA: exact region depends on VGA_MODE)

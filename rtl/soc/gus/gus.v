@@ -25,6 +25,13 @@ module gus    // ULTRASND IO = 240, IRQ = 7, DMA = 7
 	output [15:0] audio_l,
 	output [15:0] audio_r,
 
+`ifdef MISTER_CHAMELEON96
+	output        gus_access, gus_we, gus_word,
+	output [19:0] gus_addr,
+	output [15:0] gus_data,
+	input  [15:0] gus_q,
+	input         gus_available, gus_busy
+`else
 	input         pll_locked,
 	output        SDRAM_CLK,
 	output        SDRAM_CKE,
@@ -37,17 +44,30 @@ module gus    // ULTRASND IO = 240, IRQ = 7, DMA = 7
 	output        SDRAM_nCAS,
 	output        SDRAM_nRAS,
 	output        SDRAM_nWE
+`endif
 );
+
+reg clk_gf1;
+`ifdef MISTER_CHAMELEON96
+wire ram_guard;
+wire pause_gf1 = clk_gf1 && ram_guard && gus_busy;
+wire enabled = gus_available;
+`else
+wire pause_gf1 = 1'b0;
+wire enabled = 1'b1;
+`endif
 
 // GF1 clock 448 x 44.100 kHz = 19.756800 MHz divided by 2 = 9.878400 MHz
 localparam [24:0] GF1_CLOCK_RATE = 25'd9_878_400;
-reg  clk_gf1;
 reg  [27:0] sum_gf1;
 wire [27:0] sum_gf1_inc = sum_gf1 + {GF1_CLOCK_RATE, 1'b0};
 always @(posedge clk) begin
-	if (reset) begin
+	if (reset || !enabled) begin
 		sum_gf1 <= 28'd0;
 		clk_gf1 <= 1'b0;
+	end else if (pause_gf1) begin
+		// Hold the last high half-cycle before the CPU/voice handoff.
+		clk_gf1 <= 1'b1;
 	end else if (clock_rate <= {GF1_CLOCK_RATE, 1'b0}) begin
 		// When clock_rate <= (GF1_CLOCK_RATE * 2) the output frequency will be clock_rate / 2
 		// e.g. 15 MHz -> 7.5 MHz
@@ -70,6 +90,16 @@ wire word;
 wire dram_access;
 wire dram_we;
 
+`ifdef MISTER_CHAMELEON96
+	// Keep the PC and other sound cards usable while calibration is
+	// running, or if the PSRAM daughterboard is absent.
+	assign gus_access = dram_access;
+	assign gus_we = dram_we;
+	assign gus_word = word;
+	assign gus_addr = dram_addr;
+	assign gus_data = DRAM_o;
+	assign DRAM_i = gus_q;
+`else
 sdram sdram (
 	.init             (~pll_locked),
 	.clk              (clk),
@@ -93,7 +123,7 @@ sdram sdram (
 	.SDRAM_CLK        (SDRAM_CLK),
 	.SDRAM_CKE        (SDRAM_CKE)
 );
-
+`endif
 wire       dreq;
 wire       irq1;
 wire       irq2;
@@ -106,10 +136,10 @@ wire       gf1_read  = read  & gus_cs;
 wire       gf1_write = write & (gus_cs | fm_cs);
 wire       read_cont =  (~read_d  & gf1_read)  | (|read_wait);
 wire       write_cont = (~write_d & gf1_write) | (|write_wait);
-assign     io_wait = gf1_wait | read_cont | write_cont;
+assign     io_wait = enabled && (gf1_wait | read_cont | write_cont);
 
 wire [7:0] readdata_gf1;
-assign  readdata = isgf1addr ? readdata_gf1 : 8'hff;
+assign  readdata = enabled && isgf1addr ? readdata_gf1 : 8'hff;
 
 /*	wire [15:0] gusbase = 16'h240;
 	wire isgf1addr = (io_address[15:4] == gusbase[15:4]
@@ -134,8 +164,8 @@ assign  readdata = isgf1addr ? readdata_gf1 : 8'hff;
 
 //reg  dmairq_regsel;
 reg  dmairq_enable;
-assign dma_req = dmairq_enable & dreq;
-assign irq = dmairq_enable & (irq1 | irq2);
+assign dma_req = enabled & dmairq_enable & dreq;
+assign irq = enabled & dmairq_enable & (irq1 | irq2);
 
 //	reg  [3:0] irqsel;
 //	reg  [3:0] dmasel;
@@ -155,7 +185,10 @@ gf1 gf1 (
 	.DACK1         (dma_ack),
 	.IRQ1          (irq1),
 	.IRQ2          (irq2),
-	.RESET         (reset),
+	.RESET         (reset | ~enabled),
+`ifdef MISTER_CHAMELEON96
+	.ram_guard     (ram_guard),
+`endif
 	.WAIT          (gf1_wait),
 	.DMA_TC        (dma_tc),
 	.dram_access   (dram_access),
@@ -175,7 +208,8 @@ always @(posedge clk)
 		read_wait  <= { read_wait[0],  (~read_d & gf1_read)   ? 1'b1 : 1'b0 };
 		write_wait <= { write_wait[0], (~write_d & gf1_write) ? 1'b1 : 1'b0 };
 
-		if (ismixeraddr & write) begin
+		if (!enabled) dmairq_enable <= 0;
+		else if (ismixeraddr & write) begin
 			//dmairq_regsel <= writedata[6];
 			dmairq_enable <= writedata[3];
 		end
