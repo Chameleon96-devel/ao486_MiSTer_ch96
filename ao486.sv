@@ -388,10 +388,13 @@ end
 // settings at this frequency. The VGA and peripheral clocks are unchanged.
 wire [27:0] clk_rate[16];
 wire [17:0] speed_div[16];
-for (genvar n = 0; n < 16; n++) begin : rates
+generate
+genvar n;
+for (n = 0; n < 16; n = n + 1) begin : rates
 	assign clk_rate[n] = n == 1 ? 15000000 : n == 2 ? 30000000 : n == 5 ? 47368421 : 56250000;
 	assign speed_div[n] = n == 1 ? 18'h1e1e : n == 2 ? 18'h0f0f : n == 5 ? 18'h20a09 : 18'h0808;
 end
+endgenerate
 `else
 (* romstyle = "logic" *) wire [27:0] clk_rate[16]  = '{90000000, 15000000, 30000000, 56250000, 100000000, 47368421, 100000000, 100000000,
                                          100000000, 100000000, 100000000, 100000000, 100000000, 100000000, 100000000, 100000000 };

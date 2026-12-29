@@ -40,7 +40,16 @@ module tb_gus #(parameter RETRY=0);
     reg [19:0] addr;
     reg [15:0] din;
 
-    gus_psram dut(.*);
+    reg run_io=0;
+    wire ga, gw, gwide, done;
+    wire [19:0] gaddr;
+    wire [15:0] gdata;
+    gf1_driver card(.clk(clk_sys), .start(run_io), .available(available),
+        .busy(busy), .q(dout), .access(ga), .we(gw), .wide(gwide),
+        .addr(gaddr), .din(gdata), .done(done));
+    gus_psram dut(.access(run_io ? ga : access), .we(run_io ? gw : we),
+        .word_access(run_io ? gwide : word_access), .addr(run_io ? gaddr : addr),
+        .din(run_io ? gdata : din), .*);
     defparam dut.cal.N_WORDS=4;
     defparam dut.cal.PASSES=1;
     integer issued=0;
@@ -87,9 +96,12 @@ module tb_gus #(parameter RETRY=0);
         join
         half_period=33.333;
         xfer(0,0,1,16'hc5fa);
+        $display("PASS %0d bridge transfers, retry=%0d, tap=%0d",issued,RETRY,dut.cap_c);
+        half_period=8.889;
+        run_io=1;
+        wait(done);
         if(chip1.tsp_fails || chip2.tsp_fails || chip1.thd_fails || chip2.thd_fails)
             $fatal(1,"pad timing");
-        $display("PASS %0d GF1 transfers, retry=%0d, tap=%0d",issued,RETRY,dut.cap_c);
         $finish;
     end
     initial #20000000 $fatal(1,"timeout");

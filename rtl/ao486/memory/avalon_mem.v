@@ -48,7 +48,7 @@ module avalon_mem(
     
     input       [31:0]  readburst_address,
     input       [3:0]   readburst_length,
-    output      [95:0]  readburst_data_out,
+    output      [63:0]  readburst_data_out,
     //END
     
     //RESP:

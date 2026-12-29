@@ -68,7 +68,7 @@ module icache(
     input    [2:0]      snoop_linear_length,
     input               snoop_linear_we,
     
-    input   [27:2]      snoop_addr, // word aligned physical address
+    input   [29:0]      snoop_addr, // word aligned physical address
     input   [31:0]      snoop_data,
     input    [3:0]      snoop_be,
     input               snoop_we
