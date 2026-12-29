@@ -9,7 +9,7 @@ module tb_ddr;
     reg [5:0] bank;
     reg [19:0] start;
     reg [15:0] mgmt, data;
-    always #9 clk=!clk;
+    always #10 clk=!clk;
     wire [28:0] ddr;
     wire [31:0] frame;
     wire we;
@@ -29,6 +29,14 @@ module tb_ddr;
     integer i;
     initial begin
         force dut.clk_sys=clk;
+        #1;
+        for(i=0;i<16;i=i+1) begin
+            if(dut.clk_rate[i] > 50000000) $fatal(1,"unsafe CPU mode");
+            if(dut.speed_div[i][17:16]!==0 || dut.speed_div[i][15:8]!==dut.speed_div[i][7:0])
+                $fatal(1,"unexpected PLL divider");
+            if(dut.clk_rate[i] !== (900000000 + dut.speed_div[i][7:0]) / (2*dut.speed_div[i][7:0]))
+                $fatal(1,"PLL rate mismatch at index %0d",i);
+        end
         force dut.reset=reset;
         force dut.system.mem_address=dword;
         force dut.system.mem_read=0;

@@ -16,7 +16,7 @@ endmodule
 
 module tb_gus #(parameter RETRY=0);
     reg clk_sys=0, scanclk=0, reset=1;
-    real half_period=8.889;
+    real half_period=10.000;
     always #(half_period) clk_sys = !clk_sys;
     always #10 scanclk = !scanclk;
     wire PSRAM_SCLK, PSRAM2_SCLK;
@@ -44,7 +44,7 @@ module tb_gus #(parameter RETRY=0);
     wire ga, gw, gwide, done;
     wire [19:0] gaddr;
     wire [15:0] gdata;
-    gf1_driver card(.clk(clk_sys), .start(run_io), .available(available),
+    gf1_driver #(.RATE(RETRY ? 40909091 : 50000000)) card(.clk(clk_sys), .start(run_io), .available(available),
         .busy(busy), .q(dout), .access(ga), .we(gw), .wide(gwide),
         .addr(gaddr), .din(gdata), .done(done));
     gus_psram dut(.access(run_io ? ga : access), .we(run_io ? gw : we),
@@ -87,7 +87,7 @@ module tb_gus #(parameter RETRY=0);
         xfer(20'hffffe,0,1,16'h5534);
         xfer(0,0,1,16'h4233);
         for(i=0;i<128;i=i+1) xfer(i*20'h2002,1,1,i^16'hc5fa);
-        half_period=10.556;
+        half_period=12.222;
         for(i=0;i<128;i=i+1) xfer(i*20'h2002,0,1,i^16'hc5fa);
         half_period=16.667;
         fork
@@ -97,7 +97,7 @@ module tb_gus #(parameter RETRY=0);
         half_period=33.333;
         xfer(0,0,1,16'hc5fa);
         $display("PASS %0d bridge transfers, retry=%0d, tap=%0d",issued,RETRY,dut.cap_c);
-        half_period=8.889;
+        half_period=RETRY ? 12.222 : 10.000;
         run_io=1;
         wait(done);
         if(chip1.tsp_fails || chip2.tsp_fails || chip1.thd_fails || chip2.thd_fails)

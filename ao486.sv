@@ -106,7 +106,7 @@ localparam CONF_STR =
 	// then disappears from the Hardware menu.  O46 = status[6:4], 3 bits: the stock 2 bits
 	// [6:5] unchanged plus the 47 MHz entry as bit 4 (index 4), so saved settings stay valid.
 `ifdef MISTER_CHAMELEON96
-	"H5D2P2O46,CPU Clock,56MHz,15MHz,30MHz,47MHz;",
+	"H5D2P2O46,CPU Clock,50MHz,15MHz,30MHz,41MHz;",
 `else
 	"H5D2D1P2O46,CPU Clock,90MHz,15MHz,30MHz,56MHz,47MHz;",
 	"H5h0P2O7,Overclock,Off,100Mhz;",
@@ -174,6 +174,9 @@ wire [63:0] status;
 // OSD "80487 FPU" (status bit 61): Off = the core behaves as a 486SX
 // (all-ones coprocessor bus, ESC raises #NM only with EM/TS set).
 wire        fpu_enable   = ~status[61];
+// On Chameleon96, the 80487 runs at 25 MHz in the 50 MHz mode, and
+// at the CPU rate in the 15, 30 and 40.91 MHz modes. The following
+// frequency table and menu numbering describe the DE10 build.
 // 80487 clock policy (fixed; the OSD options "80487 FPU Clock" and "FPU-safe CPU
 // Clock" of the earlier Cyclone V work are gone): the FPU runs on clk_sys / 2
 // (rtl/ao486/fpu_clk_div.v) whenever clk_sys is above 47 MHz (56.25, 90, 100 MHz:
@@ -348,7 +351,7 @@ always @(posedge clk_sys) begin
 		default: begin
 		// CPU & Cache config
 `ifdef MISTER_CHAMELEON96
-		// Keep the DOS SYSCTL 56 MHz code. The OSD also has 47 MHz.
+		// Map DOS SYSCTL turbo codes to 50 MHz. OSD index 3 selects 900/22 MHz.
 		clk_req <= cpu_clk_sel == 3'd3 ? (syscfg[7] ? 4'd3 : 4'd5) :
 		           cpu_clk_sel == 3'd4 ? 4'd5 : {1'b0, cpu_clk_sel[1:0]};
 `else
@@ -384,15 +387,15 @@ always @(posedge CLK_50M) begin
 end
 
 `ifdef MISTER_CHAMELEON96
-// C0 starts at 900/16 MHz. Also cap presets and legacy overclock
+// C0 starts at 900/18 MHz. Also cap presets and legacy overclock
 // settings at this frequency. The VGA and peripheral clocks are unchanged.
 wire [27:0] clk_rate[16];
 wire [17:0] speed_div[16];
 generate
 genvar n;
 for (n = 0; n < 16; n = n + 1) begin : rates
-	assign clk_rate[n] = n == 1 ? 15000000 : n == 2 ? 30000000 : n == 5 ? 47368421 : 56250000;
-	assign speed_div[n] = n == 1 ? 18'h1e1e : n == 2 ? 18'h0f0f : n == 5 ? 18'h20a09 : 18'h0808;
+	assign clk_rate[n] = n == 1 ? 15000000 : n == 2 ? 30000000 : n == 5 ? 40909091 : 50000000;
+	assign speed_div[n] = n == 1 ? 18'h1e1e : n == 2 ? 18'h0f0f : n == 5 ? 18'h0b0b : 18'h0909;
 end
 endgenerate
 `else

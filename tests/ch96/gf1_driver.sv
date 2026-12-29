@@ -12,7 +12,7 @@ module spram #(parameter AW=5,DW=128)(input clock, input [AW-1:0] address, input
 endmodule
 
 // Program the card via its ISA ports after the raw bus tests.
-module gf1_driver(input clk, start, available, busy, input [15:0] q,
+module gf1_driver #(parameter RATE=50000000)(input clk, start, available, busy, input [15:0] q,
                   output access, we, wide, output [19:0] addr, output [15:0] din,
                   output reg done=0);
     reg reset=1, rd=0, wr=0;
@@ -21,7 +21,7 @@ module gf1_driver(input clk, start, available, busy, input [15:0] q,
     wire [7:0] result;
     wire waiting;
     wire active = start && available;
-    wire [27:0] rate = 28'd56250000;
+    wire [27:0] rate = RATE;
     reg page=1,ack=0,tc=0;
     wire dreq;
     reg [15:0] ddata=16'hb7c8;

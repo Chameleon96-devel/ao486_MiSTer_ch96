@@ -1,5 +1,11 @@
-derive_pll_clocks
-derive_clock_uncertainty
+# The board SDC supplies clocks, audio clock groups and reset hierarchy.
+if {![info exists ch96_fpu_period]} {
+    derive_pll_clocks
+    derive_clock_uncertainty
+    set fpu_period 21.111
+} else {
+    set fpu_period $ch96_fpu_period
+}
 
 set clk_sys   {*|pll|pll_inst|altera_pll_i|*[0].*|divclk}
 set clk_uart1 {*|pll|pll_inst|altera_pll_i|*[1].*|divclk}
@@ -11,8 +17,10 @@ set clk_uart2 {*|pll|pll_inst|altera_pll_i|*[5].*|divclk}
 set_false_path -from [get_clocks $clk_sys]   -to [get_clocks $clk_vga]
 set_false_path -from [get_clocks $clk_vga]   -to [get_clocks $clk_sys]
 
-set_false_path -from [get_clocks $clk_audio] -to [get_clocks $clk_sys]
-set_false_path -from [get_clocks $clk_sys]   -to [get_clocks $clk_audio]
+if {![info exists ch96_fpu_period]} {
+    set_false_path -from [get_clocks $clk_audio] -to [get_clocks $clk_sys]
+    set_false_path -from [get_clocks $clk_sys]   -to [get_clocks $clk_audio]
+}
 
 set_false_path -from [get_clocks $clk_sys]   -to [get_clocks $clk_uart1]
 set_false_path -from [get_clocks $clk_uart1] -to [get_clocks $clk_sys]
@@ -22,8 +30,10 @@ set_false_path -from [get_clocks $clk_uart2] -to [get_clocks $clk_sys]
 set_false_path -from [get_clocks $clk_sys]   -to [get_clocks $clk_mpu]
 set_false_path -from [get_clocks $clk_mpu]   -to [get_clocks $clk_sys]
 
-set_multicycle_path -from {emu:emu|reset*} -setup 2
-set_multicycle_path -from {emu:emu|reset*} -hold 1
+if {![info exists ch96_fpu_period]} {
+    set_multicycle_path -from {emu:emu|reset*} -setup 2
+    set_multicycle_path -from {emu:emu|reset*} -hold 1
+}
 
 # 80487 clock (rtl/ao486/fpu_clk_div.v - a fixed policy of ao486.sv: every CPU clock
 # above 47 MHz runs the FPU on clk / 2).  The FPU clock is the core clock through a
@@ -120,11 +130,11 @@ if { [get_collection_size $fpu_domain] > 0 } {
     # cmd_req_s -> the 80487's accept logic)
     set_multicycle_path -setup 2 -from $fpu_domain -to $fpu_domain
     set_multicycle_path -hold  1 -from $fpu_domain -to $fpu_domain
-    set_max_delay 21.111 -from $fpu_domain -to $fpu_domain
+    set_max_delay $fpu_period -from $fpu_domain -to $fpu_domain
     # CPU -> FPU payload (command, auxiliary write queue): the same two relationships
     set_multicycle_path -setup 2 -from [get_clocks $clk_sys] -to $fpu_payload
     set_multicycle_path -hold  1 -from [get_clocks $clk_sys] -to $fpu_payload
-    set_max_delay 21.111 -from [get_clocks $clk_sys] -to $fpu_payload
+    set_max_delay $fpu_period -from [get_clocks $clk_sys] -to $fpu_payload
 }
 # The capture registers of fpu_link.v are the exception: single-cycle CPU -> FPU (the
 # request is taken at the first FPU edge, which can be the next core edge).  Explicit,

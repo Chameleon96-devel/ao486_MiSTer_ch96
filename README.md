@@ -1,12 +1,46 @@
-# ao486 port for MiSTer by Sorgelig.
+# ao486-GUS for Chameleon96
+
+This experimental build uses the newer ao486 fork with the 80487, the Chameleon96 framework from [teiram](https://github.com/teiram/Template_MiSTer_ch96), and a separate PSRAM controller for Gravis UltraSound samples. The board project is based on [teiram’s earlier port](https://github.com/teiram/ao486_MiSTer_ch96). The original DE10 project is still available as `ao486.qpf`.
+
+## Installation
+
+1. Use the Chameleon96 version of Main and a boot image that reserves the upper 256 MiB of DDR3L for FPGA use. An image that lets Linux allocate this memory is unsafe for this core.
+2. Install the two-chip APS6404L add-on with the board powered down to use the GUS. Calibration runs independently of the PC. Until both chips pass calibration the GUS returns `FFh` and cannot stall the ISA bus.
+3. Put [the dated RBF](releases/) named `ao486-GUS_YYYYMMDD_ch96.rbf` in `_Unstable/`. The original `ao486` release can stay in `_Computer/`. Both use the internal name `AO486` for Main's BIOS loading, drives and shared folder. Check saved settings when switching versions.
+4. Use `games/AO486/boot0.rom` and `games/AO486/boot1.rom` with a bootable disk image. The distribution's existing ao486 entry supplies the common support files.
+5. For DOS, start with the default CPU speed and `SET ULTRASND=240,7,7,7,7`. Avoid the 15 MHz CPU setting for GUS playback. The GF1 clock cannot reach its normal rate at 15 MHz.
+
+## Memory map
+
+| Host byte address | Use |
+| --- | --- |
+| DDR3L `00000000–0FFFFFFF` | Linux and Main |
+| DDR3L `10000000–1BFFFFFF` | 192 MiB guest window including legacy VGA, BIOS and the shared folder aperture |
+| DDR3L `1C000000–1C3FFFFF` | 4 MiB SVGA, shared by the linear aperture at guest `0F800000`, 64 bank selections and framebuffer scanout |
+| DDR3L `1C400000–1CFFFFFF` | Unused by the core |
+| DDR3L `1D000000–1FFFFFFF` | Reserved for Main video, the scaler at `1E800000` and board services |
+| PSRAM `000000–07FFFF` per chip | 1 MiB GF1 RAM. Chip 1 holds the high byte of each word, chip 2 the low byte. Calibration starts at `7FF000` on each chip. |
+| FPGA block RAM | Caches, register files, GF1 voice state and peripheral buffers |
+
+Main programs CMOS bytes `35h:34h` in 64 KiB units above 16 MiB. This build translates the large setting from `0E80h` to `0B00h` and keeps the 16 MiB setting at zero. The L2 decoder blocks writes outside guest memory and SVGA. The DDR address mapper also confines speculative fills to the core window.
+
+The GUS uses a fixed 125 MHz PLL. A request toggle transfers each GF1 slot to the QPI controllers. Each read waits for both byte lanes. If necessary the GF1 extends its final clock phase before the CPU/DMA and voice slots change over. A warm PC reset preserves the memory controller and drains an accepted transaction.
+
+## Build and verification
+
+Run `git submodule update --init --recursive` on branch `ch96`. Run `tests/ch96/run.sh` with Icarus Verilog 12 or later and build with `quartus_sh --flow compile ao486_ch96`. The tests use two simulated APS6404Ls, a PLL model and a behavioral voice RAM. The DDR test drives the CPU side of the actual cache and omits unrelated IP. See [the CPU and FPU suite](sim/fpu/README_fpu_tests.md) for additional tests.
+
+The [ch96 workflow](.github/workflows/ch96.yml) builds pushes to this branch using the template's reusable job. Successful builds with passing setup timing publish a UTC-dated RBF to `releases/`. Scheduled and manual triggers require a workflow on the default branch.
+
+## ao486 for MiSTer by Sorgelig
 
 MiSTer port of the ao486 core originally written by Aleksander Osman, which has been greatly reworked with many new features and performance added.
 
 Original Core [repository](https://github.com/alfikpl/ao486)
 
 ## Features:
-* 486SX33 performance (no-FPU).
-* 256MB RAM
+* 486 with optional 80487 FPU
+* 192 MiB or 16 MiB of RAM
 * SVGA with up to 1280x1024@256, 1024x768@64K, 640x480@16M resolutions
 * Sound Blaster 16 (DSP v4.05) and Sound Blaster Pro (DSP v3.02) with OPL3 and C/MS
 * High speed UART (3Mbps) internet connection
@@ -18,7 +52,6 @@ Original Core [repository](https://github.com/alfikpl/ao486)
 
 ## How to install
 
-* Copy ao486.rbf to the _Computer folder on your SD card.  This will be automatically copied there if you are using the update script.
 * Create games/ao486/ directory on SD card and copy [boot0.rom](https://github.com/MiSTer-devel/ao486_MiSTer/blob/master/releases/boot0.rom), [boot1.rom](https://github.com/MiSTer-devel/ao486_MiSTer/blob/master/releases/boot1.rom) there.
 * For CD images, the typical location is games/ao486/cd/ and you can either have the game folders, or CHD, IMG, ISO, BIN/CUE files in the root for mounting.  The imgset command can be used in DOS to mount/unmount images placed here by passing the exact path.
 * For floppy: copy desired floppy raw image with extension **img** to games/ao486/floppy/ directory.  The imgset command can be used in DOS to mount/unmount images placed here by passing the exact path.
@@ -31,20 +64,17 @@ HDD image is a raw image with MBR. It can be opened in Windows/Linux by many app
 so it's possible to prepare a HDD in windows/linux (in most cases you need to work with .img files, then just rename it to .vhd extension)
 
 ### Core Speed and Options and Drivers
-The default core speed is set to 90Mhz with both L1 and L2 caches enabled.  This will give you the maximum speed for the release version of ao486.  Some games, especially older games, are sensitive to speed and cache so you can change the speed options and cache to fit the game.
+The default CPU clock is 50 MHz with both caches enabled. All presets and older SYSCTL turbo requests are capped at this clock.  Some games, especially older games, are sensitive to speed and cache so you can change the speed options and cache to fit the game.
 Optionally you can use the sysctl.exe program to automatically change these settings before launching your game.  This is especially useful for batch scripts where you want to change those options and then set it back after the game exits.
 
 Core options under Hardware:
-* CPU Clock: 90MHz, 15MHz, 30MHz, 56MHz, 47MHz (90MHz)
-* Overclock: Off, 100Mhz (Off)
+* The CPU clock menu offers 50, 15, 30 and 41 MHz.
 * 80487 FPU: On, Off (On) - Off behaves as a 486SX
 * L1 Cache: On, Off (On)
 * L2 Cache: On, Off (On)
-* RAM Size: 256MB, 16MB (256MB)
+* RAM defaults to 192 MiB with a 16 MiB option.
 
-The 80487 runs on the full CPU clock up to 47 MHz and on half the CPU clock above
-(90 / 100 / 56 MHz: 45 / 50 / 28 MHz) - on the Cyclone V it closes 47.4 MHz inside the
-core.  There is no OSD option for this.
+The 80487 uses the full CPU clock through 40.91 MHz and half the CPU clock at 50 MHz.
 
 Optional programs and drivers:  https://github.com/MiSTer-devel/ao486_MiSTer/tree/master/releases/drv
 * MISTERFB.DRV/INF: Windows Video Driver
@@ -59,7 +89,7 @@ Optional programs and drivers:  https://github.com/MiSTer-devel/ao486_MiSTer/tre
 ### Gravis UltraSound
 Default config: baseport=240, IRQ1=7, IRQ2=7, DMA1=7, DMA2=7. (SET ULTRASND=240,7,7,7,7)
 If you changed(sbctl.exe tool) SB IRQ to 7, GUS IRQ1&2 changed to 5.
-Supported GUS 1MB DRAM(required SDRAM module). Any CPU frequency, except 15MHz(too slow).
+The two PSRAM chips provide 1 MiB of sample memory. Use at least 30 MHz for playback.
 
 ### Sound Blaster
 Default config: A220 I5 D1 H5 T6

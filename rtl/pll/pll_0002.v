@@ -43,7 +43,7 @@ module  pll_0002(
 		.operation_mode("direct"),
 		.number_of_clocks(6),
 `ifdef MISTER_CHAMELEON96
-		.output_clock_frequency0("56.250000 MHz"),
+		.output_clock_frequency0("50.000000 MHz"),
 `else
 		.output_clock_frequency0("90.000000 MHz"),
 `endif
@@ -111,12 +111,12 @@ module  pll_0002(
 		.m_cnt_odd_div_duty_en("false"),
 		.n_cnt_odd_div_duty_en("false"),
 `ifdef MISTER_CHAMELEON96
-		.c_cnt_hi_div0(8),
+		.c_cnt_hi_div0(9),
 `else
 		.c_cnt_hi_div0(5),
 `endif
 `ifdef MISTER_CHAMELEON96
-		.c_cnt_lo_div0(8),
+		.c_cnt_lo_div0(9),
 `else
 		.c_cnt_lo_div0(5),
 `endif
